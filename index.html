@@ -1,58 +1,814 @@
-function doPost(e) {
-  try {
-    var data = JSON.parse(e.postData.contents);
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>ACTIVEX — Průzkum preferencí</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,400;0,600;0,700;0,800;1,700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    // 1. HONEYPOT — boti vyplní, lidé ne
-    if (data.hp && data.hp.length > 0) {
-      return reject("honeypot triggered");
+    :root {
+      --bg: #0C0C0C;
+      --bg-card: #161616;
+      --bg-hover: #1E1E1E;
+      --accent: #CCFF00;
+      --accent-dim: rgba(204,255,0,0.07);
+      --accent-border: rgba(204,255,0,0.3);
+      --text: #F2F2EC;
+      --text-muted: #868680;
+      --text-faint: #3A3A38;
+      --border: rgba(255,255,255,0.07);
+      --border-hover: rgba(255,255,255,0.13);
+      --err: #FF6464;
+      --rad: 10px;
+      --hh: 60px;
+      --nh: 72px;
     }
 
-    // 2. TIME CHECK — vyplnění musí trvat alespoň 10 sekund
-    var timeTaken = parseInt(data.time_taken || 0);
-    if (timeTaken < 10) {
-      return reject("submitted too fast");
+    html { scroll-behavior: smooth; }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      font-weight: 400;
+      background-image:
+        radial-gradient(ellipse at 92% 2%, rgba(204,255,0,0.05) 0%, transparent 50%),
+        radial-gradient(ellipse at 8% 98%, rgba(204,255,0,0.035) 0%, transparent 45%);
     }
 
-    // 3. WHITELIST — povolené hodnoty pro klíčová pole
-    var allowed = {
-      vek: ["Méně než 18","18–24","25–34","35–44","45+"],
-      pohlavi: ["Muž","Žena","Jiné / nechci uvést"],
-      region: ["Praha","Středočeský kraj","Jiný kraj v Čechách","Brno a Jihomoravský kraj","Jiný kraj na Moravě/Slezsku","Slovensko","Mimo ČR/SR"],
-      status: ["Student střední školy","Student vysoké školy","Zaměstnaný/á","OSVČ / podnikatel","Jiné"],
-      rocni_utrata: ["Do 2 000 Kč","2 000–5 000 Kč","5 000–15 000 Kč","15 000–30 000 Kč","30 000–60 000 Kč","Více než 60 000 Kč"]
-    };
-    for (var field in allowed) {
-      if (data[field] && allowed[field].indexOf(data[field]) === -1) {
-        return reject("invalid value: " + field);
+    /* HEADER */
+    .hdr {
+      position: fixed; top: 0; left: 0; right: 0;
+      height: var(--hh);
+      background: rgba(12,12,12,0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 32px; z-index: 200;
+    }
+
+    .logo {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 800; font-size: 20px; letter-spacing: 0.07em; text-transform: uppercase;
+    }
+    .logo b { color: var(--accent); }
+
+    .step-lbl {
+      font-size: 11px; color: var(--text-muted);
+      letter-spacing: 0.12em; font-weight: 500;
+    }
+
+    /* PROGRESS */
+    .prog-track {
+      position: fixed; top: var(--hh); left: 0; right: 0;
+      height: 2px; background: var(--border); z-index: 199;
+    }
+    .prog-fill {
+      height: 100%; background: var(--accent);
+      transition: width 0.5s cubic-bezier(0.4,0,0.2,1); width: 0%;
+    }
+
+    /* MAIN */
+    main {
+      max-width: 640px; margin: 0 auto;
+      padding: calc(var(--hh) + 2px + 52px) 28px calc(var(--nh) + 52px);
+    }
+
+    /* SCREENS */
+    .scr { display: none; animation: up 0.28s ease; }
+    .scr.on { display: block; }
+    @keyframes up {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* INTRO */
+    .tag {
+      display: block; font-size: 10px; font-weight: 500;
+      letter-spacing: 0.15em; text-transform: uppercase; color: var(--accent); margin-bottom: 18px;
+    }
+
+    .big-title {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 800; font-size: clamp(54px,12vw,86px);
+      line-height: 0.9; text-transform: uppercase; letter-spacing: -0.02em; margin-bottom: 26px;
+    }
+    .big-title i { font-style: italic; color: var(--accent); }
+
+    .intro-body {
+      font-size: 15px; line-height: 1.78; color: var(--text-muted);
+      max-width: 440px; margin-bottom: 36px;
+    }
+
+    .intro-stats {
+      display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin-bottom: 48px;
+    }
+    .stat-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--rad); padding: 14px 16px;
+    }
+    .stat-num {
+      font-family: 'Barlow Condensed', sans-serif; font-weight: 700;
+      font-size: 30px; color: var(--accent); line-height: 1; margin-bottom: 4px;
+    }
+    .stat-desc { font-size: 11px; color: var(--text-muted); letter-spacing: 0.03em; }
+
+    /* SECTION HEADING */
+    .sec-tag {
+      display: block; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--accent); font-weight: 500; margin-bottom: 8px;
+    }
+    .sec-title {
+      font-family: 'Barlow Condensed', sans-serif; font-weight: 700;
+      font-size: clamp(36px,7vw,56px); text-transform: uppercase;
+      letter-spacing: -0.01em; line-height: 0.97; margin-bottom: 42px;
+    }
+
+    /* QUESTION */
+    .q { margin-bottom: 34px; }
+    .q-label { font-size: 15px; font-weight: 500; line-height: 1.5; margin-bottom: 6px; }
+    .q-hint { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; line-height: 1.55; }
+    .q-err { font-size: 11px; color: var(--err); margin-top: 8px; display: none; }
+    .q-err.show { display: block; }
+
+    /* OPTIONS */
+    .opts { display: flex; flex-direction: column; gap: 7px; }
+    .opt { display: block; cursor: pointer; }
+    .opt input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .opt-in {
+      display: flex; align-items: center; gap: 13px;
+      padding: 12px 15px; background: var(--bg-card);
+      border: 1px solid var(--border); border-radius: var(--rad);
+      transition: background 0.1s, border-color 0.1s;
+    }
+    .opt:hover .opt-in { background: var(--bg-hover); border-color: var(--border-hover); }
+    .opt input:checked ~ .opt-in { background: var(--accent-dim); border-color: var(--accent-border); }
+
+    .opt-dot {
+      width: 17px; height: 17px; border-radius: 50%;
+      border: 1.5px solid var(--text-faint); flex-shrink: 0;
+      position: relative; transition: border-color 0.1s, background 0.1s;
+    }
+    .opt input:checked ~ .opt-in .opt-dot {
+      border-color: var(--accent); background: var(--accent);
+    }
+    .opt input:checked ~ .opt-in .opt-dot::after {
+      content: ''; position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%,-50%);
+      width: 6px; height: 6px; border-radius: 50%; background: #0C0C0C;
+    }
+
+    .opt-txt { font-size: 14px; line-height: 1.45; }
+
+    /* CHIPS */
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip { display: block; cursor: pointer; }
+    .chip input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .chip-in {
+      display: inline-flex; align-items: center;
+      padding: 9px 18px; border: 1px solid var(--border); border-radius: 100px;
+      font-size: 13px; color: var(--text-muted); background: var(--bg-card);
+      transition: all 0.1s; user-select: none;
+    }
+    .chip:hover .chip-in { border-color: var(--border-hover); color: var(--text); }
+    .chip input:checked ~ .chip-in {
+      background: var(--accent); border-color: var(--accent);
+      color: #0C0C0C; font-weight: 500;
+    }
+    .chip.maxed .chip-in { opacity: 0.4; pointer-events: none; }
+    .chip.maxed input:checked ~ .chip-in { opacity: 1; pointer-events: auto; }
+
+    /* TEXT INPUT */
+    .text-input {
+      width: 100%;
+      padding: 13px 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--rad);
+      color: var(--text);
+      font-family: 'DM Sans', sans-serif;
+      font-size: 14px;
+      transition: all 0.1s;
+    }
+    .text-input:hover { border-color: var(--border-hover); }
+    .text-input:focus {
+      outline: none;
+      border-color: var(--accent-border);
+      background: var(--bg-hover);
+    }
+    .text-input::placeholder { color: var(--text-faint); }
+
+    /* HONEYPOT */
+    .hp-field {
+      position: absolute !important;
+      left: -10000px !important;
+      top: -10000px !important;
+      width: 1px !important;
+      height: 1px !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    /* NAV */
+    .nav {
+      position: fixed; bottom: 0; left: 0; right: 0; height: var(--nh);
+      background: rgba(12,12,12,0.95); backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 28px; z-index: 200;
+    }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 24px; border-radius: 100px;
+      font-family: 'DM Sans', sans-serif; font-size: 13px; font-weight: 500;
+      cursor: pointer; transition: all 0.13s; border: none; outline: none;
+      letter-spacing: 0.05em; text-transform: uppercase;
+    }
+    .btn-p { background: var(--accent); color: #0C0C0C; }
+    .btn-p:hover { background: #DEFF22; transform: translateY(-1px); }
+    .btn-g { background: transparent; color: var(--text-muted); border: 1px solid var(--border); }
+    .btn-g:hover { background: var(--bg-card); color: var(--text); }
+
+    /* SUCCESS */
+    .success-wrap { text-align: center; padding: 24px 0; }
+    .success-icon {
+      width: 84px; height: 84px; border-radius: 50%;
+      border: 1px solid var(--accent-border); background: var(--accent-dim);
+      display: flex; align-items: center; justify-content: center; margin: 0 auto 32px;
+    }
+    .success-icon svg { width: 38px; height: 38px; color: var(--accent); }
+
+    @media (max-width: 500px) {
+      .hdr { padding: 0 18px; }
+      main { padding: calc(var(--hh) + 2px + 36px) 18px calc(var(--nh) + 36px); }
+      .nav { padding: 0 18px; }
+      .intro-stats { grid-template-columns: repeat(2,1fr); }
+      .chip-in { padding: 8px 14px; font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="hdr">
+    <div class="logo">ACTIVE<b>X</b></div>
+    <div class="step-lbl" id="step-lbl">PRŮZKUM</div>
+  </header>
+
+  <div class="prog-track"><div class="prog-fill" id="prog-fill"></div></div>
+
+  <main>
+
+    <!-- SCREEN 0: INTRO -->
+    <div class="scr on" id="scr-0">
+      <span class="tag">Marketingový průzkum · 2026</span>
+      <h1 class="big-title">PODÍLEJ<br>SE NA<br><i>VÝZKUMU</i></h1>
+      <p class="intro-body">
+        Pomoz nám pochopit, jak má vypadat propagace, která tě skutečně osloví.
+        Průzkum je zcela anonymní a zabere ti nejvýše 4 minuty.
+      </p>
+      <div class="intro-stats">
+        <div class="stat-card"><div class="stat-num">4'</div><div class="stat-desc">čas vyplnění</div></div>
+        <div class="stat-card"><div class="stat-num">22</div><div class="stat-desc">otázek</div></div>
+        <div class="stat-card"><div class="stat-num">100%</div><div class="stat-desc">anonymní</div></div>
+      </div>
+    </div>
+
+    <!-- SCREEN 1: PROFIL -->
+    <div class="scr" id="scr-1">
+      <span class="sec-tag">01 — O tobě</span>
+      <h2 class="sec-title">PROFIL</h2>
+
+      <div class="q">
+        <p class="q-label">Kolik ti je let?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="vek" value="Méně než 18"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Méně než 18</span></span></label>
+          <label class="opt"><input type="radio" name="vek" value="18–24"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">18 – 24</span></span></label>
+          <label class="opt"><input type="radio" name="vek" value="25–34"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">25 – 34</span></span></label>
+          <label class="opt"><input type="radio" name="vek" value="35–44"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">35 – 44</span></span></label>
+          <label class="opt"><input type="radio" name="vek" value="45+"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">45 a více</span></span></label>
+        </div>
+        <p class="q-err" id="err-vek">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Pohlaví</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="pohlavi" value="Muž"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Muž</span></span></label>
+          <label class="opt"><input type="radio" name="pohlavi" value="Žena"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Žena</span></span></label>
+          <label class="opt"><input type="radio" name="pohlavi" value="Jiné / nechci uvést"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Jiné / nechci uvést</span></span></label>
+        </div>
+        <p class="q-err" id="err-pohlavi">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Odkud jsi?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="region" value="Praha"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Praha</span></span></label>
+          <label class="opt"><input type="radio" name="region" value="Středočeský kraj"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Středočeský kraj</span></span></label>
+          <label class="opt"><input type="radio" name="region" value="Jiný kraj v Čechách"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Jiný kraj v Čechách</span></span></label>
+          <label class="opt"><input type="radio" name="region" value="Brno a Jihomoravský kraj"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Brno a Jihomoravský kraj</span></span></label>
+          <label class="opt"><input type="radio" name="region" value="Jiný kraj na Moravě/Slezsku"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Jiný kraj na Moravě / Slezsku</span></span></label>
+          <label class="opt"><input type="radio" name="region" value="Slovensko"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Slovensko</span></span></label>
+          <label class="opt"><input type="radio" name="region" value="Mimo ČR/SR"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Mimo ČR / SR</span></span></label>
+        </div>
+        <p class="q-err" id="err-region">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jaký je tvůj aktuální status?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="status" value="Student střední školy"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Student střední školy</span></span></label>
+          <label class="opt"><input type="radio" name="status" value="Student vysoké školy"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Student vysoké školy</span></span></label>
+          <label class="opt"><input type="radio" name="status" value="Zaměstnaný/á"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Zaměstnaný / zaměstnaná</span></span></label>
+          <label class="opt"><input type="radio" name="status" value="OSVČ / podnikatel"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">OSVČ / podnikatel/ka</span></span></label>
+          <label class="opt"><input type="radio" name="status" value="Jiné"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Jiné (mateřská, důchod, nezaměstnaný…)</span></span></label>
+        </div>
+        <p class="q-err" id="err-status">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jak bys popsal/a svůj životní styl?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="zivotni_styl" value="Aktivní sportovec"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Aktivní sportovec – sportuji závodně nebo velmi pravidelně</span></span></label>
+          <label class="opt"><input type="radio" name="zivotni_styl" value="Rekreační sportovec"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Rekreační sportovec – sportuji pravidelně pro radost</span></span></label>
+          <label class="opt"><input type="radio" name="zivotni_styl" value="Příležitostný sportovec"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Příležitostný sportovec – sportuji nepravidelně nebo občas</span></span></label>
+          <label class="opt"><input type="radio" name="zivotni_styl" value="Nesportuji"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Sport moc neprovozuji</span></span></label>
+        </div>
+        <p class="q-err" id="err-zivotni_styl">Prosím vyber odpověď.</p>
+      </div>
+    </div>
+
+    <!-- SCREEN 2: AKTIVITA -->
+    <div class="scr" id="scr-2">
+      <span class="sec-tag">02 — Sport</span>
+      <h2 class="sec-title">AKTIVITA</h2>
+
+      <div class="q">
+        <p class="q-label">Jak často sportuješ?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="frekvence_sportu" value="Každý den"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Každý den nebo skoro každý den</span></span></label>
+          <label class="opt"><input type="radio" name="frekvence_sportu" value="3–5× týdně"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">3 – 5× týdně</span></span></label>
+          <label class="opt"><input type="radio" name="frekvence_sportu" value="1–2× týdně"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">1 – 2× týdně</span></span></label>
+          <label class="opt"><input type="radio" name="frekvence_sportu" value="Párkrát za měsíc"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Párkrát za měsíc nebo méně</span></span></label>
+        </div>
+        <p class="q-err" id="err-frekvence_sportu">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jaké sporty provozuješ?</p>
+        <p class="q-hint">Vyber vše, co se tě týká.</p>
+        <div class="chips" data-name="typy_sportu">
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Fitness / Posilovna"><span class="chip-in">Fitness / Posilovna</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Běh"><span class="chip-in">Běh</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Cyklistika"><span class="chip-in">Cyklistika</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Plavání"><span class="chip-in">Plavání</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Bojové sporty"><span class="chip-in">Bojové sporty</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Míčové sporty"><span class="chip-in">Míčové sporty</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Jóga / Pilates"><span class="chip-in">Jóga / Pilates</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Zimní sporty"><span class="chip-in">Zimní sporty</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Turistika"><span class="chip-in">Turistika</span></label>
+          <label class="chip"><input type="checkbox" name="typy_sportu" value="Jiné"><span class="chip-in">Jiné</span></label>
+        </div>
+        <p class="q-err" id="err-typy_sportu">Prosím vyber alespoň jeden sport.</p>
+      </div>
+    </div>
+
+    <!-- SCREEN 3: NÁKUP -->
+    <div class="scr" id="scr-3">
+      <span class="sec-tag">03 — Nákup</span>
+      <h2 class="sec-title">NÁKUPNÍ<br>CHOVÁNÍ</h2>
+
+      <div class="q">
+        <p class="q-label">Kde nejčastěji nakupuješ sportovní oblečení?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="kde_nakupuje" value="Kamenný obchod"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">V kamenném obchodě (Intersport, Sportisimo…)</span></span></label>
+          <label class="opt"><input type="radio" name="kde_nakupuje" value="E-shop značky"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Na e-shopu dané značky</span></span></label>
+          <label class="opt"><input type="radio" name="kde_nakupuje" value="Multibrand e-shop"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Na multiplatformním e-shopu (Zalando, Mall…)</span></span></label>
+          <label class="opt"><input type="radio" name="kde_nakupuje" value="Second hand"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">V second handu nebo bazaru</span></span></label>
+          <label class="opt"><input type="radio" name="kde_nakupuje" value="Jinde"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Jinde</span></span></label>
+        </div>
+        <p class="q-err" id="err-kde_nakupuje">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Co tě při výběru sportovního oblečení ovlivní nejvíce?</p>
+        <p class="q-hint">Vyber až 3 možnosti.</p>
+        <div class="chips" data-max="3" data-name="rozhodujici_faktory">
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Cena"><span class="chip-in">Cena</span></label>
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Kvalita materiálu"><span class="chip-in">Kvalita materiálu</span></label>
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Design a styl"><span class="chip-in">Design a styl</span></label>
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Značka"><span class="chip-in">Značka</span></label>
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Recenze zákazníků"><span class="chip-in">Recenze zákazníků</span></label>
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Doporučení od přátel"><span class="chip-in">Doporučení od přátel</span></label>
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Ekologická výroba"><span class="chip-in">Ekologická výroba</span></label>
+          <label class="chip"><input type="checkbox" name="rozhodujici_faktory" value="Evropský původ"><span class="chip-in">Evropský původ</span></label>
+        </div>
+        <p class="q-err" id="err-rozhodujici_faktory">Prosím vyber alespoň jednu možnost.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Kolik ročně průměrně utratíš za sportovní oblečení?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="rocni_utrata" value="Do 2 000 Kč"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Do 2 000 Kč</span></span></label>
+          <label class="opt"><input type="radio" name="rocni_utrata" value="2 000–5 000 Kč"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">2 000 – 5 000 Kč</span></span></label>
+          <label class="opt"><input type="radio" name="rocni_utrata" value="5 000–15 000 Kč"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">5 000 – 15 000 Kč</span></span></label>
+          <label class="opt"><input type="radio" name="rocni_utrata" value="15 000–30 000 Kč"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">15 000 – 30 000 Kč</span></span></label>
+          <label class="opt"><input type="radio" name="rocni_utrata" value="30 000–60 000 Kč"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">30 000 – 60 000 Kč</span></span></label>
+          <label class="opt"><input type="radio" name="rocni_utrata" value="Více než 60 000 Kč"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Více než 60 000 Kč</span></span></label>
+        </div>
+        <p class="q-err" id="err-rocni_utrata">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jak moc je pro tebe důležité, že oblečení je vyrobeno ekologicky a v Evropě?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="ekologie" value="Velmi důležité"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Velmi důležité – aktivně to vyhledávám</span></span></label>
+          <label class="opt"><input type="radio" name="ekologie" value="Spíše důležité"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Spíše důležité – beru to v úvahu</span></span></label>
+          <label class="opt"><input type="radio" name="ekologie" value="Spíše nedůležité"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Spíše nedůležité – neberu to moc v potaz</span></span></label>
+          <label class="opt"><input type="radio" name="ekologie" value="Vůbec nezáleží"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Vůbec mi to nezáleží</span></span></label>
+        </div>
+        <p class="q-err" id="err-ekologie">Prosím vyber odpověď.</p>
+      </div>
+    </div>
+
+    <!-- SCREEN 4: MÉDIA -->
+    <div class="scr" id="scr-4">
+      <span class="sec-tag">04 — Média</span>
+      <h2 class="sec-title">SOCIÁLNÍ<br>SÍTĚ</h2>
+
+      <div class="q">
+        <p class="q-label">Sleduješ sportovní nebo módní značky na sociálních sítích?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="sleduje_znacky" value="Ano, pravidelně"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Ano, pravidelně</span></span></label>
+          <label class="opt"><input type="radio" name="sleduje_znacky" value="Ano, sporadicky"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Ano, ale sporadicky</span></span></label>
+          <label class="opt"><input type="radio" name="sleduje_znacky" value="Ne"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Ne, nesleduji</span></span></label>
+        </div>
+        <p class="q-err" id="err-sleduje_znacky">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jak často potkáváš sportovní reklamy na sociálních sítích?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="frekvence_reklam" value="Denně"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Denně</span></span></label>
+          <label class="opt"><input type="radio" name="frekvence_reklam" value="Několikrát týdně"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Několikrát týdně</span></span></label>
+          <label class="opt"><input type="radio" name="frekvence_reklam" value="Několikrát měsíčně"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Několikrát měsíčně</span></span></label>
+          <label class="opt"><input type="radio" name="frekvence_reklam" value="Zřídka"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Zřídka</span></span></label>
+          <label class="opt"><input type="radio" name="frekvence_reklam" value="Nesleduji sociální sítě"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Nesleduji sociální sítě</span></span></label>
+        </div>
+        <p class="q-err" id="err-frekvence_reklam">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Na které platformě tě propagační obsah nejspíše zaujme?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="platforma" value="Instagram"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Instagram</span></span></label>
+          <label class="opt"><input type="radio" name="platforma" value="TikTok"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">TikTok</span></span></label>
+          <label class="opt"><input type="radio" name="platforma" value="YouTube"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">YouTube</span></span></label>
+          <label class="opt"><input type="radio" name="platforma" value="Facebook"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Facebook</span></span></label>
+          <label class="opt"><input type="radio" name="platforma" value="Jiné"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Jiné</span></span></label>
+        </div>
+        <p class="q-err" id="err-platforma">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jak dlouhé propagační video jsi ochoten / ochotna shlédnout celé?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="delka_videa" value="Do 15 sekund"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Do 15 sekund</span></span></label>
+          <label class="opt"><input type="radio" name="delka_videa" value="15–30 sekund"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">15 – 30 sekund</span></span></label>
+          <label class="opt"><input type="radio" name="delka_videa" value="30–60 sekund"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">30 – 60 sekund</span></span></label>
+          <label class="opt"><input type="radio" name="delka_videa" value="1–2 minuty"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">1 – 2 minuty</span></span></label>
+          <label class="opt"><input type="radio" name="delka_videa" value="Více než 2 minuty"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Více než 2 minuty</span></span></label>
+        </div>
+        <p class="q-err" id="err-delka_videa">Prosím vyber odpověď.</p>
+      </div>
+    </div>
+
+    <!-- SCREEN 5: VIDEO -->
+    <div class="scr" id="scr-5">
+      <span class="sec-tag">05 — Video</span>
+      <h2 class="sec-title">PREFERENCE<br>VIDEA</h2>
+
+      <div class="q">
+        <p class="q-label">Co tě v prvních 5 sekundách videa přiměje pokračovat ve sledování?</p>
+        <p class="q-hint">Vyber až 3 možnosti.</p>
+        <div class="chips" data-max="3" data-name="prvnich_5_sekund">
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Rychlý střih a akce"><span class="chip-in">Rychlý střih a akce</span></label>
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Výrazná hudba"><span class="chip-in">Výrazná hudba</span></label>
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Provokativní otázka"><span class="chip-in">Provokativní otázka</span></label>
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Vizuálně zajímavý záběr"><span class="chip-in">Vizuálně zajímavý záběr</span></label>
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Humor"><span class="chip-in">Humor</span></label>
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Emocionální moment"><span class="chip-in">Emocionální moment</span></label>
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Atraktivní produkt"><span class="chip-in">Atraktivní produkt</span></label>
+          <label class="chip"><input type="checkbox" name="prvnich_5_sekund" value="Inspirativní pohyb"><span class="chip-in">Inspirativní pohyb</span></label>
+        </div>
+        <p class="q-err" id="err-prvnich_5_sekund">Prosím vyber alespoň jednu možnost.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jaký styl propagačního videa preferuješ?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="styl_videa" value="Dynamický a akční"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Dynamický a akční</span></span></label>
+          <label class="opt"><input type="radio" name="styl_videa" value="Inspirativní a motivační"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Inspirativní a motivační</span></span></label>
+          <label class="opt"><input type="radio" name="styl_videa" value="Lifestyle"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Lifestyle – každodenní život aktivního člověka</span></span></label>
+          <label class="opt"><input type="radio" name="styl_videa" value="Informativní – produktový"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Informativní – zaměřený na produkt a jeho vlastnosti</span></span></label>
+          <label class="opt"><input type="radio" name="styl_videa" value="Vtipný a odlehčený"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Vtipný a odlehčený</span></span></label>
+        </div>
+        <p class="q-err" id="err-styl_videa">Prosím vyber odpověď.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Co tě ve videu nejvíce odradí?</p>
+        <p class="q-hint">Vyber vše, co se tě týká.</p>
+        <div class="chips" data-name="co_odradi">
+          <label class="chip"><input type="checkbox" name="co_odradi" value="Příliš dlouhé"><span class="chip-in">Příliš dlouhé</span></label>
+          <label class="chip"><input type="checkbox" name="co_odradi" value="Špatná kvalita záběrů"><span class="chip-in">Špatná kvalita záběrů</span></label>
+          <label class="chip"><input type="checkbox" name="co_odradi" value="Nudný obsah"><span class="chip-in">Nudný obsah</span></label>
+          <label class="chip"><input type="checkbox" name="co_odradi" value="Přehnaně prodejný tón"><span class="chip-in">Přehnaně prodejný tón</span></label>
+          <label class="chip"><input type="checkbox" name="co_odradi" value="Nevhodná hudba"><span class="chip-in">Nevhodná hudba</span></label>
+          <label class="chip"><input type="checkbox" name="co_odradi" value="Žádný příběh"><span class="chip-in">Žádný příběh</span></label>
+        </div>
+        <p class="q-err" id="err-co_odradi">Prosím vyber alespoň jednu možnost.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Jaký hudební styl ti ve sportovních videích sedí?</p>
+        <div class="opts">
+          <label class="opt"><input type="radio" name="hudba" value="Energetická elektronika / EDM"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Energetická elektronika / EDM</span></span></label>
+          <label class="opt"><input type="radio" name="hudba" value="Hip-hop / Trap"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Hip-hop / Trap</span></span></label>
+          <label class="opt"><input type="radio" name="hudba" value="Rock / Metal"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Rock / Metal</span></span></label>
+          <label class="opt"><input type="radio" name="hudba" value="Orchestrální / Motivační"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Orchestrální / Motivační</span></span></label>
+          <label class="opt"><input type="radio" name="hudba" value="Ambient / Klidná"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Ambient / Klidná</span></span></label>
+          <label class="opt"><input type="radio" name="hudba" value="Nezáleží mi"><span class="opt-in"><span class="opt-dot"></span><span class="opt-txt">Nezáleží mi</span></span></label>
+        </div>
+        <p class="q-err" id="err-hudba">Prosím vyber odpověď.</p>
+      </div>
+    </div>
+
+    <!-- SCREEN 6: ZNAČKA -->
+    <div class="scr" id="scr-6">
+      <span class="sec-tag">06 — Hodnoty</span>
+      <h2 class="sec-title">ZNAČKA</h2>
+
+      <div class="q">
+        <p class="q-label">Co je pro tebe u sportovní značky nejdůležitější?</p>
+        <p class="q-hint">Vyber až 3 možnosti.</p>
+        <div class="chips" data-max="3" data-name="dulezite_u_znacky">
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Kvalita produktů"><span class="chip-in">Kvalita produktů</span></label>
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Dostupná cena"><span class="chip-in">Dostupná cena</span></label>
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Moderní design"><span class="chip-in">Moderní design</span></label>
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Ekologie a udržitelnost"><span class="chip-in">Ekologie a udržitelnost</span></label>
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Evropská výroba"><span class="chip-in">Evropská výroba</span></label>
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Komunita značky"><span class="chip-in">Komunita značky</span></label>
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Technologické inovace"><span class="chip-in">Technologické inovace</span></label>
+          <label class="chip"><input type="checkbox" name="dulezite_u_znacky" value="Zákaznická podpora"><span class="chip-in">Zákaznická podpora</span></label>
+        </div>
+        <p class="q-err" id="err-dulezite_u_znacky">Prosím vyber alespoň jednu možnost.</p>
+      </div>
+
+      <div class="q">
+        <p class="q-label">Co by tě přesvědčilo koupit si produkt od nové, neznámé značky?</p>
+        <p class="q-hint">Vyber až 3 možnosti.</p>
+        <div class="chips" data-max="3" data-name="co_presvedci">
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Recenze zákazníků"><span class="chip-in">Recenze zákazníků</span></label>
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Úvodní sleva"><span class="chip-in">Úvodní sleva</span></label>
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Doporučení influencera"><span class="chip-in">Doporučení influencera</span></label>
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Profesionální video"><span class="chip-in">Profesionální video</span></label>
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Atraktivní design"><span class="chip-in">Atraktivní design</span></label>
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Záruky kvality"><span class="chip-in">Záruky kvality</span></label>
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Evropský původ"><span class="chip-in">Evropský původ</span></label>
+          <label class="chip"><input type="checkbox" name="co_presvedci" value="Ekologická výroba"><span class="chip-in">Ekologická výroba</span></label>
+        </div>
+        <p class="q-err" id="err-co_presvedci">Prosím vyber alespoň jednu možnost.</p>
+      </div>
+    </div>
+
+    <!-- SCREEN 7: KONTAKT -->
+    <div class="scr" id="scr-7">
+      <span class="sec-tag">07 — Závěr</span>
+      <h2 class="sec-title">JEŠTĚ<br>JEDNA VĚC</h2>
+
+      <div class="q">
+        <p class="q-label">Chceš se zapojit do navazujícího rozhovoru?</p>
+        <p class="q-hint">
+          Z vyplněných dotazníků vybíráme několik lidí pro krátký rozhovor (~15 minut, online).
+          Pomůže nám to lépe pochopit tvé odpovědi a vytvořit lepší video.
+          Tvůj e-mail použijeme výhradně pro tento účel a nikam ho nesdílíme.
+        </p>
+        <input type="email" name="email" id="email-input" class="text-input" placeholder="tvuj@email.cz" autocomplete="email">
+        <p class="q-err" id="err-email">Zadej prosím platný e-mail nebo pole nech prázdné.</p>
+        <p style="font-size: 12px; color: var(--text-muted); margin-top: 10px;">
+          Toto pole je <strong style="color: var(--text);">volitelné</strong> — dotazník můžeš odeslat i bez kontaktu.
+        </p>
+      </div>
+
+      <!-- HONEYPOT - bots fill, humans don't -->
+      <input type="text" name="website" id="hp" class="hp-field" tabindex="-1" autocomplete="off" aria-hidden="true">
+    </div>
+
+    <!-- SCREEN 8: SUCCESS -->
+    <div class="scr" id="scr-8">
+      <div class="success-wrap">
+        <div class="success-icon">
+          <svg viewBox="0 0 38 38" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M8 19L15.5 26.5L30 12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="tag" id="success-tag">Děkujeme!</span>
+        <h2 class="sec-title" style="text-align:center; margin-bottom:20px;" id="success-title">TVŮJ HLAS<br>POMÁHÁ</h2>
+        <p class="intro-body" style="margin: 0 auto; text-align:center;" id="success-msg">
+          Tvoje odpovědi byly uloženy. Pomohou nám vytvořit video, které tě skutečně osloví.
+          Sleduj nás na Instagramu&nbsp;<strong style="color:var(--accent);">@activex.cz</strong>.
+        </p>
+      </div>
+    </div>
+
+  </main>
+
+  <nav class="nav" id="nav-bar">
+    <button class="btn btn-g" id="btn-back" onclick="prevStep()">← Zpět</button>
+    <button class="btn btn-p" id="btn-next" onclick="nextStep()">Pokračovat →</button>
+  </nav>
+
+  <script>
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx0TEHi8OmJXxlhvBqLIUsEcVVOKysVXX8c3YaEOC8ocmc4xts1owfzEUoppiVkvEXP/exec';
+    const TOTAL = 7;
+    const formStartTime = Date.now();
+
+    let step = 0;
+    const progFill = document.getElementById('prog-fill');
+    const stepLbl  = document.getElementById('step-lbl');
+    const btnBack  = document.getElementById('btn-back');
+    const btnNext  = document.getElementById('btn-next');
+    const navBar   = document.getElementById('nav-bar');
+
+    function show(n) {
+      document.querySelectorAll('.scr').forEach((s,i) => s.classList.toggle('on', i === n));
+      step = n;
+      window.scrollTo({ top: 0, behavior: 'instant' });
+
+      if (n === 0) {
+        progFill.style.width = '0%';
+        stepLbl.textContent  = 'PRŮZKUM';
+        btnBack.style.visibility = 'hidden';
+        btnNext.textContent  = 'Začít →';
+        navBar.style.display = 'flex';
+      } else if (n === 8) {
+        progFill.style.width = '100%';
+        navBar.style.display = 'none';
+      } else {
+        progFill.style.width = (n / TOTAL * 100) + '%';
+        stepLbl.textContent  = n + ' / ' + TOTAL;
+        btnBack.style.visibility = 'visible';
+        btnNext.textContent  = n < TOTAL ? 'Pokračovat →' : 'Odeslat ✓';
+        navBar.style.display = 'flex';
       }
     }
 
-    // 4. RATE LIMITING — max 30 odeslání za minutu globálně
-    var props = PropertiesService.getScriptProperties();
-    var now = Date.now();
-    var times = JSON.parse(props.getProperty('submitTimes') || '[]');
-    times = times.filter(function(t) { return now - t < 60000; });
-    if (times.length >= 30) {
-      return reject("rate limit exceeded");
+    const required = {
+      1: [{n:'vek',t:'r'},{n:'pohlavi',t:'r'},{n:'region',t:'r'},{n:'status',t:'r'},{n:'zivotni_styl',t:'r'}],
+      2: [{n:'frekvence_sportu',t:'r'},{n:'typy_sportu',t:'c'}],
+      3: [{n:'kde_nakupuje',t:'r'},{n:'rozhodujici_faktory',t:'c'},{n:'rocni_utrata',t:'r'},{n:'ekologie',t:'r'}],
+      4: [{n:'sleduje_znacky',t:'r'},{n:'frekvence_reklam',t:'r'},{n:'platforma',t:'r'},{n:'delka_videa',t:'r'}],
+      5: [{n:'prvnich_5_sekund',t:'c'},{n:'styl_videa',t:'r'},{n:'co_odradi',t:'c'},{n:'hudba',t:'r'}],
+      6: [{n:'dulezite_u_znacky',t:'c'},{n:'co_presvedci',t:'c'}],
+      7: [] // email is optional
+    };
+
+    function validate(s) {
+      const fields = required[s] || [];
+      let ok = true, firstErr = null;
+
+      fields.forEach(f => {
+        const sel = document.querySelectorAll(`input[name="${f.n}"]:checked`);
+        const el  = document.getElementById('err-' + f.n);
+        if (sel.length === 0) {
+          ok = false;
+          if (el) { el.classList.add('show'); if (!firstErr) firstErr = el; }
+        } else {
+          if (el) el.classList.remove('show');
+        }
+      });
+
+      // email validation (only when on step 7 and filled)
+      if (s === 7) {
+        const email = document.getElementById('email-input').value.trim();
+        const errEl = document.getElementById('err-email');
+        if (email.length > 0) {
+          const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+          if (!valid) {
+            ok = false;
+            errEl.classList.add('show');
+            if (!firstErr) firstErr = errEl;
+          } else {
+            errEl.classList.remove('show');
+          }
+        } else {
+          errEl.classList.remove('show');
+        }
+      }
+
+      if (!ok && firstErr) firstErr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return ok;
     }
-    times.push(now);
-    props.setProperty('submitTimes', JSON.stringify(times));
 
-    // 5. ZÁPIS DO LISTU (bez bezpečnostních polí)
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-    var row = headers.map(function(h) { return data[h] || ""; });
-    sheet.appendRow(row);
+    const getVal  = n => { const e = document.querySelector(`input[name="${n}"]:checked`); return e ? e.value : ''; };
+    const getVals = n => Array.from(document.querySelectorAll(`input[name="${n}"]:checked`)).map(e => e.value).join(', ');
 
-    return ContentService.createTextOutput(JSON.stringify({status:"ok"}))
-      .setMimeType(ContentService.MimeType.JSON);
+    function nextStep() {
+      if (step === 0) { show(1); return; }
+      if (!validate(step)) return;
+      if (step < TOTAL) show(step + 1);
+      else submit();
+    }
 
-  } catch (err) {
-    return reject("error: " + err.toString());
-  }
-}
+    function prevStep() {
+      show(step > 1 ? step - 1 : 0);
+    }
 
-function reject(reason) {
-  return ContentService.createTextOutput(JSON.stringify({status:"rejected", reason:reason}))
-    .setMimeType(ContentService.MimeType.JSON);
-}
+    function submit() {
+      const timeTakenSec = Math.round((Date.now() - formStartTime) / 1000);
+      const honeypot = document.getElementById('hp').value;
+
+      const data = {
+        timestamp:           new Date().toLocaleString('cs-CZ'),
+        vek:                 getVal('vek'),
+        pohlavi:             getVal('pohlavi'),
+        region:              getVal('region'),
+        status:              getVal('status'),
+        zivotni_styl:        getVal('zivotni_styl'),
+        frekvence_sportu:    getVal('frekvence_sportu'),
+        typy_sportu:         getVals('typy_sportu'),
+        kde_nakupuje:        getVal('kde_nakupuje'),
+        rozhodujici_faktory: getVals('rozhodujici_faktory'),
+        rocni_utrata:        getVal('rocni_utrata'),
+        ekologie:            getVal('ekologie'),
+        sleduje_znacky:      getVal('sleduje_znacky'),
+        frekvence_reklam:    getVal('frekvence_reklam'),
+        platforma:           getVal('platforma'),
+        delka_videa:         getVal('delka_videa'),
+        prvnich_5_sekund:    getVals('prvnich_5_sekund'),
+        styl_videa:          getVal('styl_videa'),
+        co_odradi:           getVals('co_odradi'),
+        hudba:               getVal('hudba'),
+        dulezite_u_znacky:   getVals('dulezite_u_znacky'),
+        co_presvedci:        getVals('co_presvedci'),
+        email:               document.getElementById('email-input').value.trim(),
+        // security fields (Apps Script validates these, not stored)
+        hp:                  honeypot,
+        time_taken:          timeTakenSec
+      };
+
+      show(8);
+
+      try { localStorage.setItem('activex_submitted', '1'); } catch(e) {}
+
+      fetch(SCRIPT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(data)
+      }).catch(() => {});
+    }
+
+    // chip max-selection
+    document.querySelectorAll('.chips[data-max]').forEach(container => {
+      container.addEventListener('change', e => {
+        const max = parseInt(container.dataset.max);
+        const all = container.querySelectorAll('.chip');
+        const checked = container.querySelectorAll('input:checked');
+        if (checked.length >= max) {
+          all.forEach(chip => { if (!chip.querySelector('input:checked')) chip.classList.add('maxed'); });
+        } else {
+          all.forEach(chip => chip.classList.remove('maxed'));
+        }
+      });
+    });
+
+    // clear errors on change
+    document.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const el = document.getElementById('err-' + inp.name);
+        if (el) el.classList.remove('show');
+      });
+    });
+    document.getElementById('email-input').addEventListener('input', () => {
+      document.getElementById('err-email').classList.remove('show');
+    });
+
+    // already submitted check
+    if (localStorage.getItem('activex_submitted') === '1') {
+      document.getElementById('success-tag').textContent = 'Děkujeme!';
+      document.getElementById('success-title').innerHTML = 'UŽ&nbsp;JSI<br>VYPLNIL/A';
+      document.getElementById('success-msg').innerHTML = 'Tento dotazník jsi již vyplnil/a v tomto prohlížeči.<br><br>Sleduj nás na Instagramu&nbsp;<strong style="color:var(--accent);">@activex.cz</strong>.';
+      show(8);
+    } else {
+      show(0);
+    }
+  </script>
+</body>
+</html>
